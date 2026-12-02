@@ -26,6 +26,7 @@ from pyrogram import Client as Mai_bOTs
 
 #from helper_funcs.chat_base import TRChatBase
 from helper_funcs.display_progress import progress_for_pyrogram
+from helper_funcs.busy import is_busy, set_busy, clear_busy
 
 from pyrogram.errors import UserNotParticipant, UserBannedInChannel 
 from pyrogram.types import ReplyKeyboardMarkup, InlineKeyboardMarkup, InlineKeyboardButton
@@ -59,8 +60,30 @@ async def set_caption(bot, update):
         await update.reply_text(f"**--Your Caption--:**\n\n{CSTM_FIL_CPTN}", quote=True)
 
 
+def add_missing_extension(file_name, original_name):
+    """If the new name has no extension, keep the extension of the original file."""
+    if not original_name or os.path.splitext(file_name)[1]:
+        return file_name
+    return file_name + os.path.splitext(original_name)[1]
+
+
 @Mai_bOTs.on_message(pyrogram.filters.command(["rename"]))
 async def rename_doc(bot, update):
+    user_id = update.from_user.id
+    if is_busy(user_id):
+        await update.reply_text(
+            "A rename is already in progress for you. Please wait until it finishes, then send the next file.",
+            quote=True
+        )
+        return
+    set_busy(user_id)
+    try:
+        await _rename_doc(bot, update)
+    finally:
+        clear_busy(user_id)
+
+
+async def _rename_doc(bot, update):
     update_channel = Config.UPDATE_CHANNEL
     if update_channel:
         try:
@@ -79,6 +102,9 @@ async def rename_doc(bot, update):
     #TRChatBase(update.from_user.id, update.text, "rename")
     if (" " in update.text) and (update.reply_to_message is not None):
         cmd, file_name = update.text.split(" ", 1)
+        replied = update.reply_to_message
+        media = replied.document or replied.video or replied.audio
+        file_name = add_missing_extension(file_name, getattr(media, "file_name", None))
         if len(file_name) > 128:
             await update.reply_text(
                 Translation.IFLONG_FILE_NAME.format(
